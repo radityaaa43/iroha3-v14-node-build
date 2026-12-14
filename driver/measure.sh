@@ -10,9 +10,11 @@
 #                      mapped binary and libraries. Sampling may miss the last ms before exit, so this is a LOWER BOUND
 #                      of the true maximum (the final allocation burst, if any, can be missed).
 #   cgroup_peak_bytes  cgroup v2 memory.peak of the container: counts only pages charged to this container (includes
-#                      bash, jq, the request file in tmpfs/page cache, and the prover), so it is above rss_hwm_kb.
+#                      bash, jq, the request file in tmpfs/page cache, and the prover). Pages of the binary already
+#                      cached by earlier containers are not charged here, so it can be below rss_hwm_kb (run 49347831075:
+#                      7.0-8.5 MB against 10.8-11.7 MB).
 # Summary per size: min / median / max of wall_ms, cpu_ms, rss_hwm_kb, cgroup_peak_bytes. Runs on GitHub-hosted runners
-# (.github/workflows/build-driver-image.yml); the numbers go to the job summary for the finding.
+# (build-driver-image.yml and measure-driver-image.yml); the numbers go to the job summary for the finding.
 #   driver/measure.sh <image-tag> [runs=5]
 # The requests hold a throwaway spend key: they live in runner temp files that are deleted at exit and are never printed.
 set -euo pipefail
