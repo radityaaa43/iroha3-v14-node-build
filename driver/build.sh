@@ -26,30 +26,50 @@ mkdir -p "$src/crates/iroha_cli/examples"
 cp "$here/cbdc_confidential_v2.rs" "$src/crates/iroha_cli/examples/cbdc_confidential_v2.rs"
 echo "helper source: $(sha256sum "$src/crates/iroha_cli/examples/cbdc_confidential_v2.rs")"
 
+# ---- Gate: any FAIL exits 1 before the push. Everything runs inside the image, one throwaway container per check. ----
+run() { docker run --rm --entrypoint bash "${2:-$TAG}" -c "$1"; }
+
+# a. The CLI in the image carries COMMIT: one-peer localnet, wait for Torii, then `iroha tools version` (client git sha
+#    and the server's version). irohad is started by the start.sh that kagami localnet writes: it runs from the network
+#    directory with the --sora flag only when the config was generated for it (a bare `irohad --sora` on this config
+#    never served Torii, run 49335886843). On failure only irohad's error lines are printed, without key-like lines.
+read -r -d '' gate_cli <<'EOF2' || true
+set -euo pipefail
+cd /tmp
+kagami localnet --peers 1 --out-dir n >/dev/null 2>&1 || { echo "FAIL kagami localnet"; exit 1; }
+url=$(sed -n 's/^torii_url *= *"\(.*\)"/\1/p' n/client.toml | head -1)
+[ -n "$url" ] || { echo "FAIL no torii_url in n/client.toml (files: $(ls n | tr '\n' ' '))"; exit 1; }
+IROHAD_BIN=/usr/local/bin/irohad IROHA_CLI=/usr/local/bin/iroha bash n/start.sh >/tmp/start.log 2>&1 </dev/null &
+diag() {
+  echo "FAIL $1"
+  ls n | tr '\n' ' '; echo
+  for f in /tmp/start.log n/peer0.log; do
+    [ -f "$f" ] || continue
+    echo "-- $f (error lines, key-like lines dropped)"
+    grep -iE 'panic|error|fatal|failed' "$f" | grep -viE 'key|seed|secret|private' | cut -c1-300 | tail -15 || true
+  done
+  exit 1
+}
+grep -aqF fbe677b98ed309808074ec5a0a8a16de2a0c2286 "$(command -v iroha)" || { echo "FAIL iroha binary has no VERGEN_GIT_SHA"; exit 1; }
+echo "PASS iroha binary embeds the commit (VERGEN_GIT_SHA)"
+for _ in $(seq 180); do curl -sf -o /dev/null --max-time 2 "${url%/}/health" && break; sleep 1; done
+curl -sf -o /dev/null --max-time 2 "${url%/}/health" || diag "torii /health not answering at $url after 180 s"
+v=$(iroha --config n/client.toml tools version 2>&1) || diag "iroha tools version"
+echo "$v" | grep -viE 'key|seed|secret|private'
+grep -q fbe677b98ed309808074ec5a0a8a16de2a0c2286 <<<"$v" || diag "iroha CLI does not report the commit"
+echo "PASS iroha CLI reports the commit"
+EOF2
+# Gate a first on the base node image (same iroha binary, no compile needed) so a broken check fails in minutes, then
+# again on the built image.
+base=$(sed -n 's/^FROM \(ghcr\.io\/[^ ]*\)$/\1/p' "$here/Dockerfile" | tail -1)
+[[ -n $base ]] || { echo "no base image in driver/Dockerfile" >&2; exit 1; }
+echo "gate a on base image $base"
+run "$gate_cli" "$base"
 DOCKER_BUILDKIT=1 docker build -f "$here/Dockerfile" \
   --build-arg CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}" \
   -t "$TAG" "$src"
 
-# ---- Gate: any FAIL exits 1 before the push. Everything runs inside the image, one throwaway container per check. ----
-run() { docker run --rm --entrypoint bash "$TAG" -c "$1"; }
-
-# a. The CLI in the image carries COMMIT: one-peer localnet, wait for Torii, then `iroha tools version` (client git sha
-#    and the server's version). The client config is the client.toml that kagami localnet writes; the Torii URL comes
-#    from it. irohad's stdin is closed so it cannot swallow anything.
-read -r -d '' gate_cli <<'EOF' || true
-set -euo pipefail
-cd /tmp
-kagami localnet --peers 1 --out-dir n >/dev/null 2>&1 || { echo "FAIL kagami localnet"; exit 1; }
-timeout 120 irohad --sora --config n/peer0.toml >/tmp/irohad.log 2>&1 </dev/null &
-url=$(sed -n 's/^torii_url *= *"\(.*\)"/\1/p' n/client.toml | head -1)
-[ -n "$url" ] || { echo "FAIL no torii_url in n/client.toml (files: $(ls n | tr '\n' ' '))"; exit 1; }
-for _ in $(seq 60); do curl -s -o /dev/null --max-time 2 "$url" && break; sleep 1; done
-curl -s -o /dev/null --max-time 2 "$url" || { echo "FAIL torii not answering at $url"; exit 1; }
-v=$(iroha --config n/client.toml tools version 2>&1) || { echo "FAIL iroha tools version"; exit 1; }
-echo "$v"
-grep -q fbe677b98ed309808074ec5a0a8a16de2a0c2286 <<<"$v" || { echo "FAIL iroha CLI does not report the commit"; exit 1; }
-echo "PASS iroha CLI reports the commit"
-EOF
+echo "gate a on $TAG"
 run "$gate_cli"
 
 # b. The helper's stdin contract: 1 input, 2 outputs (the second is change to the sender), memo round trip, and the
