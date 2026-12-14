@@ -49,6 +49,8 @@ DOCKER_BUILDKIT=1 docker build -f "$dockerfile" \
 
 # The gate before any push: irohad must report COMMIT. irohad --version prints only the crate version; the commit is in
 # its startup line git_commit_sha, so a one-peer kagami localnet is started inside the image until irohad logs it.
+# This only needs the startup line: a plain kagami localnet is a non-Sora config, so irohad --sora on it never serves
+# Torii. A check that needs Torii starts the network with kagami's start.sh instead (see driver/build.sh).
 docker run --rm --entrypoint irohad "$TAG" --version
 docker run --rm --entrypoint iroha "$TAG" --help >/dev/null
 out=$(docker run --rm --entrypoint sh "$TAG" -c '
