@@ -21,6 +21,8 @@ git -C "$src" checkout -q --detach FETCH_HEAD
 # Upstream gitignores Cargo.lock at COMMIT and a fresh resolve fails (halo2_gadgets 0.3.1 is yanked): use the lock the
 # V14 network's binaries were built with.
 cp "$here/../image/Cargo.lock" "$src/Cargo.lock"
+# Upstream has no crates/iroha_cli/examples/ at COMMIT; Cargo discovers examples/*.rs by itself (no manifest change).
+mkdir -p "$src/crates/iroha_cli/examples"
 cp "$here/cbdc_confidential_v2.rs" "$src/crates/iroha_cli/examples/cbdc_confidential_v2.rs"
 echo "helper source: $(sha256sum "$src/crates/iroha_cli/examples/cbdc_confidential_v2.rs")"
 
