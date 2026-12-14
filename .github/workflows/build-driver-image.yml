@@ -7,7 +7,8 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['driver/**', 'image/Cargo.lock', '.github/workflows/build-driver-image.yml']
+    # measure.sh alone does not need a rebuild: measure-driver-image.yml reruns it on the pushed image.
+    paths: ['driver/**', '!driver/measure.sh', 'image/Cargo.lock', '.github/workflows/build-driver-image.yml']
 permissions:
   contents: read
   packages: write
