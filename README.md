@@ -31,7 +31,9 @@ of the node image build (`rust:1.93.1-slim-bookworm`, `mold`). The helper is cop
 
 Before the push the build requires, inside the image (the log has PASS/FAIL lines only, no key, seed or proof):
 
-- `iroha tools version` against a one-peer `kagami localnet` reports `fbe677b9…`;
+- the `iroha` binary embeds `fbe677b9…` as its `VERGEN_GIT_SHA`, and `iroha tools version` against a one-peer
+  `kagami localnet` (started by its own `start.sh`) reports it; this check also runs on the base node image before the
+  compile, so it fails fast;
 - the helper's stdin contract holds: `keygen`, `new-asset-id`, `note`, `prove-transfer` (1 input, 2 outputs, one of them
   change), `seal-memo`, `open-memos` (finds exactly that note) and `nullifier` (equals `nullifiers[0]` of the proof);
 - no `*.key`, `*.pem`, `*.p12`, `*.seed`, `custody*` or `*.secret` file in the image outside the CA bundles.
