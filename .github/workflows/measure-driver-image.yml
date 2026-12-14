@@ -1,0 +1,34 @@
+# Measure prove-transfer in the pushed driver image, pulled by digest, on a GitHub-hosted runner: no build, so it reruns in
+# minutes and checks the very image the consumer pins (KPID-poc/Rupiah-Digital-Eksplorasi platforms/iroha/deploy/v14/
+# driver-image). Manual dispatch (input: the image by digest) or a push to main that changes driver/measure.sh or this file.
+name: measure-driver-image
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: driver image by digest
+        required: true
+        default: ghcr.io/radityaaa43/iroha3-v14-driver@sha256:5264fb43a146977689d92edf8c65a7f3661f8fa95e18d04f1769eb9db233105b
+  push:
+    branches: [main]
+    paths: ['driver/measure.sh', '.github/workflows/measure-driver-image.yml']
+permissions:
+  contents: read
+concurrency:
+  group: measure-driver-image
+  cancel-in-progress: false
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      IMAGE: ${{ inputs.image || 'ghcr.io/radityaaa43/iroha3-v14-driver@sha256:5264fb43a146977689d92edf8c65a7f3661f8fa95e18d04f1769eb9db233105b' }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: {persist-credentials: false}
+      - name: Pull by digest
+        run: |
+          [[ $IMAGE == *@sha256:* ]] || { echo "image must be pinned by digest: $IMAGE" >&2; exit 1; }
+          docker pull "$IMAGE"
+      - name: Measure prove-transfer
+        run: driver/measure.sh "$IMAGE" 5
